@@ -1,137 +1,143 @@
 /**
  * @file mockApi.js
- * @description REST API client connecting the Solvago React frontend directly to the
- * Node.js/Express backend & Managed Cloud PostgreSQL database (Supabase / Amazon RDS).
+ * @description Frontend REST API client connecting React components to the
+ * Solvago Express + Cloud PostgreSQL backend.
  */
 
-const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'http://localhost:5000/api';
-
-export const INITIAL_JOB_STATE = null;
+const API_BASE_URL =
+  import.meta.env.VITE_API_BASE_URL || 'https://solvago-app.onrender.com/api';
 
 async function request(path, options = {}) {
   const response = await fetch(`${API_BASE_URL}${path}`, {
-    headers: { 'Content-Type': 'application/json', ...(options.headers || {}) },
+    headers: {
+      'Content-Type': 'application/json',
+      ...(options.headers || {}),
+    },
     ...options,
   });
-  const payload = await response.json();
-  if (!response.ok || payload.success === false) {
-    throw new Error(payload?.error?.message || `HTTP ${response.status}`);
+
+  const rawText = await response.text();
+  let payload = {};
+
+  if (rawText) {
+    try {
+      payload = JSON.parse(rawText);
+    } catch {
+      throw new Error(
+        `Server returned non-JSON response (HTTP ${response.status}): ${rawText.slice(0, 100)}`
+      );
+    }
   }
+
+  if (!response.ok || payload.success === false) {
+    throw new Error(
+      payload?.error?.message || `Request failed with status HTTP ${response.status}`
+    );
+  }
+
   return payload;
 }
 
 export const solvagoApi = {
-  /**
-   * POST /api/auth/login or /api/auth/signup
-   */
-  authenticateUser: async (authMode, role, credentials) => {
-    try {
-      const endpoint = authMode === 'signup' ? '/auth/signup' : '/auth/login';
-      return await request(endpoint, {
-        method: 'POST',
-        body: JSON.stringify({ authMode, role, ...credentials }),
-      });
-    } catch (err) {
-      return {
-        success: false,
-        message: err.message || 'Authentication failed. Please check your credentials.',
-      };
-    }
-  },
-
-  /**
-   * PATCH /api/users/profile (Initial Onboarding & Profile Editing for Consumer & Vendor)
-   */
-  updateUserProfile: async (profilePayload) => {
-    return await request('/users/profile', {
-      method: 'PATCH',
-      body: JSON.stringify(profilePayload),
+  // Authentication & Session
+  async login({ email, password, role }) {
+    const res = await request('/auth/login', {
+      method: 'POST',
+      body: JSON.stringify({ email, password, role }),
     });
+    return res.data;
   },
 
-  /**
-   * GET /api/services (READ live service categories + DB vendor counts)
-   */
-  getServices: async () => {
+  async register({ full_name, email, password, role, phone, service_id, hourly_rate, bio }) {
+    const res = await request('/auth/register', {
+      method: 'POST',
+      body: JSON.stringify({
+        full_name,
+        email,
+        password,
+        role,
+        phone,
+        service_id,
+        hourly_rate,
+        bio,
+      }),
+    });
+    return res.data;
+  },
+
+  async getUserById(userId) {
+    const res = await request(`/users/${userId}`);
+    return res.data;
+  },
+
+  async updateProfile(userId, profileData) {
+    const res = await request(`/users/${userId}/profile`, {
+      method: 'PUT',
+      body: JSON.stringify(profileData),
+    });
+    return res.data;
+  },
+
+  // Services & Vendors Directory
+  async getServices() {
     const res = await request('/services');
     return res.data;
   },
 
-  /**
-   * GET /api/vendors?category=:categoryId (READ live database vendors only)
-   */
-  getVendorsByCategory: async (categoryId) => {
-    const query = categoryId ? `?category=${encodeURIComponent(categoryId)}` : '';
+  async getVendors(serviceId = null) {
+    const query = serviceId ? `?service_id=${encodeURIComponent(serviceId)}` : '';
     const res = await request(`/vendors${query}`);
     return res.data;
   },
 
-  /**
-   * GET /api/jobs (READ all jobs from Cloud DB)
-   */
-  getAllJobs: async () => {
-    const res = await request('/jobs');
+  async getVendorById(vendorId) {
+    const res = await request(`/vendors/${vendorId}`);
     return res.data;
   },
 
-  /**
-   * GET /api/jobs/:jobId (READ one job from Cloud DB)
-   */
-  getJobById: async (jobId) => {
-    const res = await request(`/jobs/${encodeURIComponent(jobId)}`);
+  // Service Requests / Bookings / Jobs
+  async getJobs(filters = {}) {
+    const params = new URLSearchParams();
+    if (filters.consumer_id) params.append('consumer_id', filters.consumer_id);
+    if (filters.vendor_id) params.append('vendor_id', filters.vendor_id);
+    if (filters.status) params.append('status', filters.status);
+
+    const query = params.toString() ? `?${params.toString()}` : '';
+    const res = await request(`/jobs${query}`);
     return res.data;
   },
 
-  /**
-   * POST /api/jobs (CREATE new service booking in Cloud DB)
-   */
-  createJob: async (jobPayload) => {
+  async createJob(bookingData) {
     const res = await request('/jobs', {
       method: 'POST',
-      body: JSON.stringify(jobPayload),
+      body: JSON.stringify(bookingData),
     });
     return res.data;
   },
 
-  /**
-   * PATCH /api/jobs/:jobId (UPDATE quote, status, cancel, reject, review)
-   */
-  updateJob: async (jobId, updates) => {
-    const res = await request(`/jobs/${encodeURIComponent(jobId)}`, {
+  async updateJobStatus(jobId, statusData) {
+    const res = await request(`/jobs/${jobId}/status`, {
       method: 'PATCH',
-      body: JSON.stringify(updates),
+      body: JSON.stringify(statusData),
     });
     return res.data;
   },
 
-  /**
-   * DELETE /api/jobs/:jobId (DELETE job record)
-   */
-  deleteJob: async (jobId) => {
-    return await request(`/jobs/${encodeURIComponent(jobId)}`, {
+  async cancelJob(jobId) {
+    const res = await request(`/jobs/${jobId}`, {
       method: 'DELETE',
     });
-  },
-
-  /**
-   * POST /api/jobs/:jobId/messages (CREATE chat message)
-   */
-  sendMessage: async (jobId, sender, text) => {
-    const res = await request(`/jobs/${encodeURIComponent(jobId)}/messages`, {
-      method: 'POST',
-      body: JSON.stringify({ sender, text }),
-    });
     return res.data;
   },
 
-  /**
-   * POST /api/surveys (CREATE survey submission)
-   */
-  submitSurvey: async (surveyPayload) => {
-    const res = await request('/surveys', {
+  // Feedback & Ratings
+  async submitFeedback(feedbackData) {
+    const res = await request('/feedback', {
       method: 'POST',
-      body: JSON.stringify(surveyPayload),
+      body: JSON.stringify(feedbackData),
     });
     return res.data;
   },
 };
+
+export default solvagoApi;
