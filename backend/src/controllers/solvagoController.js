@@ -10,6 +10,7 @@ const { ApiError } = require('../middleware/errorHandler');
 const ALLOWED_STATUSES = [
   'Pending',
   'Quote Pending',
+  'Approved',
   'In Progress',
   'Completed',
   'Cancelled',
