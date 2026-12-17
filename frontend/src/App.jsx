@@ -2,9 +2,9 @@
  * @file App.jsx
  * @description Root container for Solvago managing authentication, mandatory post-signup
  * profile onboarding, profile editing for both roles, live Cloud DB vendors & jobs,
- * 5-second background polling, and the Section 5 User Feedback Survey screen.
+ * continuous 5-second background polling, and the Section 5 User Feedback Survey screen.
  */
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { solvagoApi } from './api/mockApi';
 
 import Header from './components/Header';
@@ -63,6 +63,23 @@ export default function App() {
     }
   }, []);
 
+  // Keep latest values in refs so the 5s interval never resets or goes stale
+  const userRef = useRef(currentUser);
+  const screenRef = useRef(screen);
+  const categoryRef = useRef(selectedCategory);
+
+  useEffect(() => {
+    userRef.current = currentUser;
+  }, [currentUser]);
+
+  useEffect(() => {
+    screenRef.current = screen;
+  }, [screen]);
+
+  useEffect(() => {
+    categoryRef.current = selectedCategory;
+  }, [selectedCategory]);
+
   // Initial fetch on login / user change
   useEffect(() => {
     if (isAuthenticated && currentUser) {
@@ -70,26 +87,33 @@ export default function App() {
     }
   }, [isAuthenticated, currentUser, refreshServicesAndJobs]);
 
-  // Silent 5-second background polling across all screens
+  // Continuous 5-second background polling + immediate refresh on tab focus
   useEffect(() => {
-    if (!isAuthenticated || !currentUser) return;
+    if (!isAuthenticated) return;
 
-    const intervalId = setInterval(() => {
+    const runPoll = () => {
       if (document.visibilityState !== 'visible') return;
+      const activeUser = userRef.current;
+      if (!activeUser) return;
 
-      refreshServicesAndJobs(currentUser);
+      refreshServicesAndJobs(activeUser);
 
-      // Also refresh vendor list if the user is currently browsing a category
-      if (screen === 'vendors' && selectedCategory?.id) {
+      if (screenRef.current === 'vendors' && categoryRef.current?.id) {
         solvagoApi
-          .getVendorsByCategory(selectedCategory.id)
+          .getVendorsByCategory(categoryRef.current.id)
           .then((list) => setVendors(list))
           .catch(() => {});
       }
-    }, 5000);
+    };
 
-    return () => clearInterval(intervalId);
-  }, [isAuthenticated, currentUser, screen, selectedCategory, refreshServicesAndJobs]);
+    const intervalId = setInterval(runPoll, 5000);
+    window.addEventListener('focus', runPoll);
+
+    return () => {
+      clearInterval(intervalId);
+      window.removeEventListener('focus', runPoll);
+    };
+  }, [isAuthenticated, refreshServicesAndJobs]);
 
   const handleAuthSuccess = (user, isNewSignup) => {
     setCurrentUser(user);
