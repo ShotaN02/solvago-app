@@ -48,7 +48,7 @@ export default function ProfileFormPage({
 
     try {
       const res = await solvagoApi.updateUserProfile({
-        userId: user?.id,
+        userId: user?.id || user?.userId,
         email: user?.email,
         role: user?.role,
         ...form,
