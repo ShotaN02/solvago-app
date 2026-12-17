@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import solvagoApi from '../../api/mockApi';
 
 const STATUS_PROGRESS = {
@@ -19,6 +19,33 @@ export default function ServiceTracking({ job: initialJob, onBack, onCancelled }
   const [error, setError] = useState('');
   const [reviewSubmitted, setReviewSubmitted] = useState(Boolean(initialJob?.rating));
 
+  const jobId = job?.id || job?.job_id;
+
+  // Keep local state in sync if parent passes a different job
+  useEffect(() => {
+    setJob(initialJob);
+    setReviewSubmitted(Boolean(initialJob?.rating));
+  }, [initialJob]);
+
+  // Background polling: auto-refresh quotes, status & chat every 4 seconds
+  useEffect(() => {
+    if (!jobId) return;
+
+    const interval = setInterval(async () => {
+      if (busy) return; // Pause while an action is in flight
+      try {
+        const latest = await solvagoApi.getJobById(jobId);
+        if (latest) {
+          setJob(latest);
+        }
+      } catch {
+        // Ignore transient network errors during background polling
+      }
+    }, 4000);
+
+    return () => clearInterval(interval);
+  }, [jobId, busy]);
+
   if (!job) {
     return (
       <div className="p-6 text-center text-slate-600">
@@ -27,9 +54,10 @@ export default function ServiceTracking({ job: initialJob, onBack, onCancelled }
     );
   }
 
-  const jobId = job.id || job.job_id;
   const quoteAmount = Number(job.quoteAmount ?? job.quote_amount ?? 0);
   const progress = STATUS_PROGRESS[job.status] ?? 20;
+  const hasPendingQuote =
+    String(job.status || '').trim().toLowerCase() === 'quote pending';
 
   async function runAction(fn) {
     setBusy(true);
@@ -159,7 +187,7 @@ export default function ServiceTracking({ job: initialJob, onBack, onCancelled }
       )}
 
       {/* Review Quotation Card */}
-      {job.status === 'Quote Pending' && (
+      {hasPendingQuote && (
         <div className="bg-amber-50 border border-amber-200 rounded-2xl p-4 space-y-3">
           <div>
             <h3 className="font-bold text-slate-900">Review Quotation</h3>

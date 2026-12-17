@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import solvagoApi from '../../api/mockApi';
 
 export default function VendorDashboard({ job: initialJob, vendorName = 'Vendor Workplace' }) {
@@ -8,15 +8,44 @@ export default function VendorDashboard({ job: initialJob, vendorName = 'Vendor 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
+  const jobId = job?.id || job?.job_id;
+
+  // Keep local state in sync if parent passes a different job
+  useEffect(() => {
+    setJob(initialJob);
+  }, [initialJob]);
+
+  // Background polling: auto-refresh new requests, approvals, rejections & chat every 4 seconds
+  useEffect(() => {
+    const interval = setInterval(async () => {
+      if (busy) return; // Pause while an action is in flight
+      try {
+        if (jobId) {
+          const latest = await solvagoApi.getJobById(jobId);
+          if (latest) setJob(latest);
+        } else {
+          // If no job is loaded yet, check for newly submitted requests
+          const jobs = await solvagoApi.getJobs();
+          if (Array.isArray(jobs) && jobs.length > 0) {
+            setJob(jobs[0]);
+          }
+        }
+      } catch {
+        // Ignore transient network errors during background polling
+      }
+    }, 4000);
+
+    return () => clearInterval(interval);
+  }, [jobId, busy]);
+
   if (!job) {
     return (
       <div className="max-w-2xl mx-auto p-6 text-center text-slate-500">
-        No active service requests.
+        No active service requests. Waiting for new bookings...
       </div>
     );
   }
 
-  const jobId = job.id || job.job_id;
   const quoteAmount = Number(job.quoteAmount ?? job.quote_amount ?? 0);
   const quoteApproved = Boolean(job.quoteApproved ?? job.quote_approved);
 
