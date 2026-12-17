@@ -2,7 +2,8 @@
  * @file App.jsx
  * @description Root container for Solvago managing authentication, mandatory post-signup
  * profile onboarding, profile editing for both roles, live Cloud DB vendors & jobs,
- * continuous 5-second background polling, and the Section 5 User Feedback Survey screen.
+ * continuous 5-second background polling (including messages, quotes, statuses, and reviews),
+ * and the Section 5 User Feedback Survey screen.
  */
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { solvagoApi } from './api/mockApi';
@@ -96,8 +97,10 @@ export default function App() {
       const activeUser = userRef.current;
       if (!activeUser) return;
 
+      // Refreshes services, jobs, messages, quotes, statuses, and reviews
       refreshServicesAndJobs(activeUser);
 
+      // Also refresh vendor list when browsing a category
       if (screenRef.current === 'vendors' && categoryRef.current?.id) {
         solvagoApi
           .getVendorsByCategory(categoryRef.current.id)
@@ -191,6 +194,7 @@ export default function App() {
     }));
     try {
       await solvagoApi.sendMessage(job.id, sender, text);
+      await refreshServicesAndJobs(currentUser);
     } catch {
       // Keep optimistic message
     }
