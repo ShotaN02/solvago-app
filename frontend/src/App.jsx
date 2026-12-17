@@ -2,9 +2,9 @@
  * @file App.jsx
  * @description Root container for Solvago managing authentication, mandatory post-signup
  * profile onboarding, profile editing for both roles, live Cloud DB vendors & jobs,
- * and the Section 5 User Feedback Survey screen.
+ * 5-second background polling, and the Section 5 User Feedback Survey screen.
  */
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { solvagoApi } from './api/mockApi';
 
 import Header from './components/Header';
@@ -35,12 +35,12 @@ export default function App() {
   const [showCompareModal, setShowCompareModal] = useState(false);
   const [job, setJob] = useState(null);
 
-  const refreshServicesAndJobs = async (loggedInUser) => {
+  const refreshServicesAndJobs = useCallback(async (loggedInUser) => {
     try {
       const srvList = await solvagoApi.getServices();
       setServices(srvList);
     } catch {
-      setServices([]);
+      // Keep existing services on transient network error
     }
 
     try {
@@ -59,15 +59,37 @@ export default function App() {
         setJob(null);
       }
     } catch {
-      setJob(null);
+      // Keep existing job on transient network error
     }
-  };
+  }, []);
 
+  // Initial fetch on login / user change
   useEffect(() => {
-    if (isAuthenticated) {
+    if (isAuthenticated && currentUser) {
       refreshServicesAndJobs(currentUser);
     }
-  }, [isAuthenticated]);
+  }, [isAuthenticated, currentUser, refreshServicesAndJobs]);
+
+  // Silent 5-second background polling across all screens
+  useEffect(() => {
+    if (!isAuthenticated || !currentUser) return;
+
+    const intervalId = setInterval(() => {
+      if (document.visibilityState !== 'visible') return;
+
+      refreshServicesAndJobs(currentUser);
+
+      // Also refresh vendor list if the user is currently browsing a category
+      if (screen === 'vendors' && selectedCategory?.id) {
+        solvagoApi
+          .getVendorsByCategory(selectedCategory.id)
+          .then((list) => setVendors(list))
+          .catch(() => {});
+      }
+    }, 5000);
+
+    return () => clearInterval(intervalId);
+  }, [isAuthenticated, currentUser, screen, selectedCategory, refreshServicesAndJobs]);
 
   const handleAuthSuccess = (user, isNewSignup) => {
     setCurrentUser(user);
