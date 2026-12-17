@@ -73,10 +73,14 @@ export const solvagoApi = {
   },
 
   // --- Profile ---
-  async updateUserProfile(userId, profileData) {
-    const res = await request(`/users/${userId}/profile`, {
+  async updateUserProfile(userIdOrData, maybeProfileData) {
+    const isSingleArg = typeof userIdOrData === 'object' && userIdOrData !== null;
+    const payload = isSingleArg ? userIdOrData : maybeProfileData || {};
+    const id = isSingleArg ? (payload.id || payload.userId) : userIdOrData;
+
+    const res = await request(`/users/${encodeURIComponent(id)}/profile`, {
       method: 'PUT',
-      body: JSON.stringify(profileData),
+      body: JSON.stringify(payload),
     });
     return res.data || res;
   },
