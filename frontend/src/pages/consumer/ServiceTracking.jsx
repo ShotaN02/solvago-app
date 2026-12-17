@@ -1,224 +1,234 @@
-/**
- * @file ServiceTracking.jsx
- * @description Live service status tracker with Consumer Cancel Request capability,
- * quotation review/approval, two-way chat, and post-service star rating.
- */
 import React, { useState } from 'react';
-import {
-  ChevronLeft,
-  FileText,
-  MessageSquare,
-  Send,
-  ThumbsUp,
-  Star,
-  CheckCircle,
-  ClipboardList,
-  XCircle,
-} from 'lucide-react';
+import solvagoApi from '../../api/mockApi';
 
-const STATUS_STEPS = ['Pending', 'Quote Pending', 'In Progress', 'Completed'];
+const STATUS_PROGRESS = {
+  Pending: 20,
+  'Quote Pending': 45,
+  Approved: 60,
+  'In Progress': 80,
+  Completed: 100,
+  Rejected: 100,
+};
 
-export default function ServiceTracking({
-  job,
-  onUpdateJob,
-  onSendMessage,
-  onOpenSurvey,
-  onBack,
-}) {
-  const [chatInput, setChatInput] = useState('');
+export default function ServiceTracking({ job: initialJob, onBack, onCancelled }) {
+  const [job, setJob] = useState(initialJob);
+  const [messageText, setMessageText] = useState('');
+  const [rating, setRating] = useState(0);
+  const [feedback, setFeedback] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [reviewSubmitted, setReviewSubmitted] = useState(Boolean(initialJob?.rating));
 
   if (!job) {
     return (
-      <div className="p-4 text-center space-y-3">
-        <p className="text-xs text-slate-500">No active service request found.</p>
-        <button
-          type="button"
-          onClick={onBack}
-          className="px-4 py-2 bg-blue-600 text-white text-xs font-semibold rounded-lg"
-        >
-          Back to Home
-        </button>
+      <div className="p-6 text-center text-slate-600">
+        No active service request found.
       </div>
     );
   }
 
-  const handleSend = (e) => {
-    e?.preventDefault();
-    if (!chatInput.trim()) return;
-    onSendMessage('consumer', chatInput.trim());
-    setChatInput('');
+  const jobId = job.id || job.job_id;
+  const quoteAmount = Number(job.quoteAmount ?? job.quote_amount ?? 0);
+  const progress = STATUS_PROGRESS[job.status] ?? 20;
+
+  async function runAction(fn) {
+    setBusy(true);
+    setError('');
+    try {
+      await fn();
+    } catch (err) {
+      setError(err.message || 'Something went wrong.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const handleAcceptQuote = () =>
+    runAction(async () => {
+      const updated = await solvagoApi.updateJobAction(jobId, 'accept_quote');
+      setJob(updated);
+    });
+
+  const handleRejectQuote = () =>
+    runAction(async () => {
+      const updated = await solvagoApi.updateJobAction(jobId, 'reject_quote');
+      setJob(updated);
+    });
+
+  const handleCancelRequest = () =>
+    runAction(async () => {
+      await solvagoApi.cancelJob(jobId);
+      if (onCancelled) onCancelled(jobId);
+      else if (onBack) onBack();
+    });
+
+  const handleSendMessage = (e) => {
+    e.preventDefault();
+    if (!messageText.trim()) return;
+    runAction(async () => {
+      const newMsg = await solvagoApi.sendMessage(jobId, 'consumer', messageText.trim());
+      setJob((prev) => ({
+        ...prev,
+        messages: [...(prev.messages || []), newMsg],
+      }));
+      setMessageText('');
+    });
   };
 
-  const handleRequestRevision = () => {
-    onSendMessage(
-      'consumer',
-      'Hi, could you please share an itemized breakdown or revised quote before we proceed?'
-    );
+  const handleSubmitReview = (e) => {
+    e.preventDefault();
+    if (rating < 1) {
+      setError('Please select at least 1 star.');
+      return;
+    }
+    runAction(async () => {
+      const updated = await solvagoApi.updateJobAction(jobId, 'submit_review', {
+        rating,
+        feedback: feedback.trim(),
+      });
+      setJob(updated);
+      setReviewSubmitted(true);
+    });
   };
-
-  const handleCancelRequest = async () => {
-    await onUpdateJob({ status: 'Cancelled' });
-    await onSendMessage('consumer', 'I have cancelled this service request.');
-  };
-
-  const isClosed = job.status === 'Cancelled' || job.status === 'Rejected';
-  const currentStepIndex = Math.max(STATUS_STEPS.indexOf(job.status), 0);
-  const progressWidth = isClosed
-    ? '100%'
-    : job.status === 'Completed'
-    ? '100%'
-    : job.status === 'In Progress'
-    ? '70%'
-    : job.status === 'Quote Pending'
-    ? '45%'
-    : '20%';
 
   return (
-    <div className="p-4 space-y-4 animate-fade-in">
+    <div className="max-w-2xl mx-auto p-4 space-y-4">
       {/* Header */}
       <div className="flex items-center justify-between">
-        <div className="flex items-center space-x-2">
-          <button
-            type="button"
-            onClick={onBack}
-            className="p-1 text-slate-600 hover:bg-slate-200 rounded-md transition-colors"
-          >
-            <ChevronLeft size={20} />
-          </button>
-          <h2 className="font-bold text-slate-800 text-base">Service Progress</h2>
-        </div>
-        <span className="text-xs font-mono font-bold bg-slate-200 text-slate-700 px-2 py-0.5 rounded">
-          {job.id}
+        <button
+          onClick={onBack}
+          className="text-sm font-medium text-blue-700 hover:underline"
+        >
+          ← Back
+        </button>
+        <span className="px-3 py-1 rounded-full text-xs font-semibold bg-slate-100 text-slate-700">
+          {jobId}
         </span>
       </div>
 
-      {/* Progress Status Card */}
-      <div className="bg-white p-4 rounded-xl border border-slate-200 space-y-3 shadow-sm">
-        <div className="flex justify-between items-center text-xs">
+      {error && (
+        <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-sm text-red-700">
+          {error}
+        </div>
+      )}
+
+      {/* Status Card */}
+      <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm space-y-3">
+        <div className="flex items-center justify-between">
           <div>
-            <p className="font-bold text-slate-900">{job.service} Service</p>
-            <p className="text-[11px] text-slate-500">
-              {job.vendorName} • {job.date}
+            <h2 className="text-lg font-bold text-slate-900">{job.service}</h2>
+            <p className="text-sm text-slate-500">
+              {job.vendorName || 'Assigned Vendor'} • {job.scheduledSlot}
             </p>
           </div>
           <span
-            className={`font-bold px-2 py-0.5 rounded ${
-              isClosed
-                ? 'bg-rose-50 text-rose-700 border border-rose-200'
-                : 'text-blue-600 bg-blue-50'
+            className={`px-3 py-1 rounded-full text-xs font-semibold ${
+              job.status === 'Rejected'
+                ? 'bg-red-100 text-red-700'
+                : job.status === 'Completed'
+                ? 'bg-emerald-100 text-emerald-700'
+                : 'bg-blue-100 text-blue-700'
             }`}
           >
             {job.status}
           </span>
         </div>
 
-        {/* Dynamic Bar */}
-        <div className="w-full bg-slate-100 rounded-full h-2 overflow-hidden">
+        <div className="w-full h-2.5 bg-slate-100 rounded-full overflow-hidden">
           <div
-            className={`h-2 transition-all duration-500 ${
-              isClosed ? 'bg-rose-500' : 'bg-blue-600'
+            className={`h-full transition-all duration-300 ${
+              job.status === 'Rejected' ? 'bg-red-500' : 'bg-blue-600'
             }`}
-            style={{ width: progressWidth }}
+            style={{ width: `${progress}%` }}
           />
         </div>
-
-        {/* Step Labels */}
-        {!isClosed ? (
-          <div className="grid grid-cols-4 text-[10px] text-center gap-1">
-            {STATUS_STEPS.map((step, idx) => (
-              <span
-                key={step}
-                className={
-                  idx <= currentStepIndex ? 'font-bold text-blue-600' : 'text-slate-400'
-                }
-              >
-                {step}
-              </span>
-            ))}
-          </div>
-        ) : (
-          <p className="text-xs text-rose-600 font-medium">
-            {job.status === 'Rejected'
-              ? 'This request was declined by the vendor. You may book another provider from Home.'
-              : 'You cancelled this service request.'}
-          </p>
-        )}
-
-        {/* Consumer Cancel Button (Available while Pending or Quote Pending) */}
-        {(job.status === 'Pending' || job.status === 'Quote Pending') && (
-          <div className="pt-2 border-t border-slate-100 flex justify-end">
-            <button
-              type="button"
-              onClick={handleCancelRequest}
-              className="text-[11px] font-semibold text-rose-700 bg-rose-50 hover:bg-rose-100 border border-rose-200 px-3 py-1.5 rounded-lg flex items-center gap-1 transition-colors"
-            >
-              <XCircle size={13} /> Cancel Request
-            </button>
-          </div>
-        )}
-
-        {/* Consumer Completion Confirmation */}
-        {job.status === 'In Progress' && (
-          <div className="pt-2 border-t border-slate-100 flex justify-end">
-            <button
-              type="button"
-              onClick={() => onUpdateJob({ status: 'Completed' })}
-              className="text-[11px] font-semibold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 px-3 py-1.5 rounded-lg flex items-center gap-1 transition-colors"
-            >
-              <CheckCircle size={13} /> Confirm Service Completed
-            </button>
-          </div>
-        )}
+        <div className="flex justify-between text-[11px] font-medium text-slate-500">
+          <span>Pending</span>
+          <span>Quote Pending</span>
+          <span>Approved</span>
+          <span>In Progress</span>
+          <span>Completed</span>
+        </div>
       </div>
 
-      {/* Quotation Review Card */}
+      {/* Waiting for Vendor Quotation */}
+      {job.status === 'Pending' && (
+        <div className="bg-blue-50 border border-blue-200 rounded-2xl p-4 text-sm text-blue-800">
+          Waiting for the vendor to review your request and send a quotation.
+        </div>
+      )}
+
+      {/* Review Quotation Card */}
       {job.status === 'Quote Pending' && (
-        <div className="bg-amber-50 border border-amber-200 p-4 rounded-xl space-y-3 shadow-sm">
-          <div className="flex items-center gap-2 text-amber-800 font-bold text-sm">
-            <FileText size={18} /> Review Quotation
+        <div className="bg-amber-50 border border-amber-200 rounded-2xl p-4 space-y-3">
+          <div>
+            <h3 className="font-bold text-slate-900">Review Quotation</h3>
+            <p className="text-sm text-slate-600">
+              You must accept this quotation before the vendor can start work.
+            </p>
           </div>
-          <p className="text-xs text-amber-900">
-            The vendor reviewed your request and prepared a formal cost estimate for parts & labor.
-          </p>
-          <div className="flex justify-between items-center text-sm font-bold text-slate-800 py-1.5 border-t border-b border-amber-200">
+          <div className="flex items-center justify-between text-base font-bold text-slate-900">
             <span>Total Estimated Cost</span>
-            <span className="text-blue-600 font-mono">
-              ${Number(job.quoteAmount || 0).toFixed(2)}
-            </span>
+            <span className="text-blue-700">${quoteAmount.toFixed(2)}</span>
           </div>
-          <div className="grid grid-cols-2 gap-2">
+          <div className="flex gap-2">
             <button
-              type="button"
-              onClick={handleRequestRevision}
-              className="py-2 bg-white hover:bg-amber-100 text-amber-800 border border-amber-300 font-semibold text-xs rounded-lg transition-colors"
+              onClick={handleRejectQuote}
+              disabled={busy}
+              className="flex-1 py-2.5 rounded-xl border border-amber-600 text-amber-800 font-semibold hover:bg-amber-100 disabled:opacity-50"
             >
-              Ask in Chat
+              Reject Quote
             </button>
             <button
-              type="button"
-              onClick={() => onUpdateJob({ status: 'In Progress', quoteApproved: true })}
-              className="py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs rounded-lg transition-colors"
+              onClick={handleAcceptQuote}
+              disabled={busy}
+              className="flex-1 py-2.5 rounded-xl bg-emerald-600 text-white font-semibold hover:bg-emerald-700 disabled:opacity-50"
             >
-              Approve Quotation
+              Accept Quotation
             </button>
           </div>
         </div>
       )}
 
-      {/* Two-Way Communication Feed */}
-      <div className="bg-white p-3 rounded-xl border border-slate-200 flex flex-col h-56 shadow-sm">
-        <span className="text-xs font-bold text-slate-700 mb-2 flex items-center gap-1">
-          <MessageSquare size={14} className="text-blue-600" /> Messages with Vendor
-        </span>
+      {/* Quote Approved */}
+      {job.status === 'Approved' && (
+        <div className="bg-emerald-50 border border-emerald-200 rounded-2xl p-4 text-sm text-emerald-800">
+          Quotation of <strong>${quoteAmount.toFixed(2)}</strong> accepted. The vendor can now start service.
+        </div>
+      )}
 
-        <div className="flex-1 overflow-y-auto space-y-2 pr-1">
+      {/* Request Rejected by Vendor */}
+      {job.status === 'Rejected' && (
+        <div className="bg-red-50 border border-red-200 rounded-2xl p-4 text-sm text-red-700">
+          This service request was rejected by the vendor.
+        </div>
+      )}
+
+      {/* Cancel Request (Allowed before job starts) */}
+      {['Pending', 'Quote Pending', 'Approved'].includes(job.status) && (
+        <button
+          onClick={handleCancelRequest}
+          disabled={busy}
+          className="w-full py-2.5 rounded-xl border border-red-300 text-red-600 font-semibold hover:bg-red-50 disabled:opacity-50"
+        >
+          Cancel Request
+        </button>
+      )}
+
+      {/* Chat Thread */}
+      <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm space-y-3">
+        <h3 className="font-bold text-slate-900 text-sm">Messages with Vendor</h3>
+        <div className="max-h-56 overflow-y-auto space-y-2 pr-1">
+          {(job.messages || []).length === 0 && (
+            <p className="text-xs text-slate-400">No messages yet.</p>
+          )}
           {(job.messages || []).map((m, idx) => (
             <div
-              key={idx}
+              key={m.id || idx}
               className={`flex ${m.sender === 'consumer' ? 'justify-end' : 'justify-start'}`}
             >
               <div
-                className={`p-2 rounded-lg text-xs max-w-[80%] ${
+                className={`px-3 py-2 rounded-xl text-sm max-w-[80%] ${
                   m.sender === 'consumer'
                     ? 'bg-blue-600 text-white'
                     : 'bg-slate-100 text-slate-800'
@@ -229,82 +239,63 @@ export default function ServiceTracking({
             </div>
           ))}
         </div>
-
-        <form onSubmit={handleSend} className="flex gap-1.5 mt-2 pt-2 border-t border-slate-100">
+        <form onSubmit={handleSendMessage} className="flex gap-2">
           <input
             type="text"
-            value={chatInput}
-            onChange={(e) => setChatInput(e.target.value)}
+            value={messageText}
+            onChange={(e) => setMessageText(e.target.value)}
             placeholder="Type message to vendor..."
-            className="flex-1 text-xs border border-slate-200 rounded-lg px-2.5 py-1.5 focus:outline-none focus:border-blue-500 bg-slate-50"
+            className="flex-1 border border-slate-300 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
           />
           <button
             type="submit"
-            className="p-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors"
+            disabled={busy || !messageText.trim()}
+            className="px-4 py-2 rounded-xl bg-blue-600 text-white text-sm font-semibold disabled:opacity-40"
           >
-            <Send size={14} />
+            Send
           </button>
         </form>
       </div>
 
-      {/* Post-Service Rating & Review Module */}
+      {/* Review Card (Completed Only) */}
       {job.status === 'Completed' && (
-        <div className="bg-white p-4 rounded-xl border border-emerald-200 space-y-3 shadow-md animate-fade-in">
-          <h4 className="font-bold text-slate-800 text-xs uppercase flex items-center gap-1">
-            <ThumbsUp size={14} className="text-emerald-600" /> Rate and Review Vendor
-          </h4>
-
-          {job.reviewSubmitted ? (
-            <div className="space-y-3">
-              <p className="text-xs text-emerald-700 font-medium">
-                Thank you! Your {job.rating}-star review has been published.
-              </p>
-              {onOpenSurvey && (
-                <button
-                  type="button"
-                  onClick={onOpenSurvey}
-                  className="w-full py-2.5 bg-blue-600 hover:bg-blue-700 text-white font-semibold text-xs rounded-lg flex items-center justify-center gap-1.5 shadow-sm transition-colors"
-                >
-                  <ClipboardList size={14} /> Complete App Feedback Survey
-                </button>
-              )}
-            </div>
+        <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm space-y-3">
+          <h3 className="font-bold text-slate-900">Rate & Review Vendor</h3>
+          {reviewSubmitted ? (
+            <p className="text-sm text-emerald-700 font-medium">
+              Review submitted. Thank you for your feedback!
+            </p>
           ) : (
-            <>
-              <div className="flex gap-1.5">
-                {[1, 2, 3, 4, 5].map((st) => (
+            <form onSubmit={handleSubmitReview} className="space-y-3">
+              <div className="flex gap-2">
+                {[1, 2, 3, 4, 5].map((star) => (
                   <button
-                    key={st}
+                    key={star}
                     type="button"
-                    onClick={() => onUpdateJob({ rating: st })}
-                    className="p-1 rounded hover:bg-amber-50 transition-colors"
+                    onClick={() => setRating(star)}
+                    className={`text-2xl ${
+                      star <= rating ? 'text-amber-400' : 'text-slate-300'
+                    }`}
                   >
-                    <Star
-                      size={22}
-                      className={
-                        job.rating >= st ? 'fill-amber-400 text-amber-500' : 'text-slate-300'
-                      }
-                    />
+                    ★
                   </button>
                 ))}
               </div>
-
               <textarea
-                placeholder="Write your review about punctuality, pricing, and quality..."
-                value={job.feedback}
-                onChange={(e) => onUpdateJob({ feedback: e.target.value })}
-                className="w-full text-xs p-2.5 border border-slate-200 rounded-lg bg-slate-50 focus:outline-none focus:border-emerald-500"
-                rows={2}
+                rows={3}
+                value={feedback}
+                onChange={(e) => setFeedback(e.target.value)}
+                placeholder="Share your experience..."
+                className="w-full border border-slate-300 rounded-xl p-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
               />
-
               <button
-                type="button"
-                onClick={() => onUpdateJob({ reviewSubmitted: true })}
-                className="w-full py-2 bg-slate-900 hover:bg-slate-800 text-white font-semibold text-xs rounded-lg transition-colors"
+                type="submit"
+                disabled={busy}
+                className="w-full py-2.5 rounded-xl bg-slate-900 text-white font-semibold disabled:opacity-50"
               >
                 Submit Review
               </button>
-            </>
+            </form>
           )}
         </div>
       )}
