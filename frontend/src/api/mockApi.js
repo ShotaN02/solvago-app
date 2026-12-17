@@ -63,17 +63,17 @@ export const solvagoApi = {
   async login(email, password, role) {
     const res = await request('/auth/login', {
       method: 'POST',
-      body: JSON.stringify({ email, password, role }),
+      body: JSON.stringify({ email, password, role, authMode: 'login' }),
     });
-    return res.data;
+    return res.user || res.data || res;
   },
 
   async signup(userData) {
     const res = await request('/auth/signup', {
       method: 'POST',
-      body: JSON.stringify(userData),
+      body: JSON.stringify({ ...userData, authMode: 'signup' }),
     });
-    return res.data;
+    return res.user || res.data || res;
   },
 
   // --- Profile ---
