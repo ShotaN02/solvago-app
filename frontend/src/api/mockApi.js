@@ -42,6 +42,20 @@ export const solvagoApi = {
     return request('/health');
   },
 
+  // --- Auth ---
+  async authenticateUser(authMode, role, formData) {
+    try {
+      const endpoint = authMode === 'signup' ? '/auth/signup' : '/auth/login';
+      const res = await request(endpoint, {
+        method: 'POST',
+        body: JSON.stringify({ ...formData, role }),
+      });
+      return { success: true, user: res.data || res.user || res };
+    } catch (err) {
+      return { success: false, message: err.message || 'Authentication failed.' };
+    }
+  },
+
   async login(email, password, role) {
     const res = await request('/auth/login', {
       method: 'POST',
@@ -58,20 +72,41 @@ export const solvagoApi = {
     return res.data;
   },
 
+  // --- Profile ---
+  async updateUserProfile(userId, profileData) {
+    const res = await request(`/users/${userId}/profile`, {
+      method: 'PUT',
+      body: JSON.stringify(profileData),
+    });
+    return res.data || res;
+  },
+
+  // --- Services & Vendors ---
   async getServices() {
     const res = await request('/services');
-    return res.data;
+    return res.data || [];
   },
 
   async getVendors(category = '') {
-    const query = category ? `?category=${encodeURIComponent(category)}` : '';
+    const raw = typeof category === 'string' ? category : category?.id || '';
+    const cleanCategory = raw.trim().toLowerCase();
+    const query = cleanCategory ? `?category=${encodeURIComponent(cleanCategory)}` : '';
     const res = await request(`/vendors${query}`);
-    return res.data;
+    return res.data || [];
   },
 
+  async getVendorsByCategory(category = '') {
+    return this.getVendors(category);
+  },
+
+  // --- Jobs ---
   async getJobs() {
     const res = await request('/jobs');
-    return res.data;
+    return res.data || [];
+  },
+
+  async getAllJobs() {
+    return this.getJobs();
   },
 
   async getJobById(jobId) {
@@ -87,21 +122,30 @@ export const solvagoApi = {
     return res.data;
   },
 
-  async updateJobAction(jobId, action, extra = {}) {
+  async updateJob(jobId, updates) {
     const res = await request(`/jobs/${jobId}`, {
       method: 'PATCH',
-      body: JSON.stringify({ action, ...extra }),
+      body: JSON.stringify(updates),
     });
     return res.data;
   },
 
-  async cancelJob(jobId) {
+  async updateJobAction(jobId, action, extra = {}) {
+    return this.updateJob(jobId, { action, ...extra });
+  },
+
+  async deleteJob(jobId) {
     const res = await request(`/jobs/${jobId}`, {
       method: 'DELETE',
     });
     return res.data;
   },
 
+  async cancelJob(jobId) {
+    return this.deleteJob(jobId);
+  },
+
+  // --- Chat ---
   async sendMessage(jobId, sender, text) {
     const res = await request(`/jobs/${jobId}/messages`, {
       method: 'POST',
