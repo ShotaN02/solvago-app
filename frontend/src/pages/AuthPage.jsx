@@ -39,13 +39,17 @@ export default function AuthPage({ role, setRole, onAuthSuccess }) {
     e.preventDefault();
     setError('');
     setLoading(true);
-    const response = await solvagoApi.authenticateUser(authMode, role, formData);
-    setLoading(false);
+    try {
+      const user =
+        authMode === 'login'
+          ? await solvagoApi.login(formData.email, formData.password, role)
+          : await solvagoApi.signup({ ...formData, role });
 
-    if (response.success) {
-      onAuthSuccess(response.user, authMode === 'signup');
-    } else {
-      setError(response.message || 'Authentication failed.');
+      onAuthSuccess(user, authMode === 'signup');
+    } catch (err) {
+      setError(err.message || 'Authentication failed.');
+    } finally {
+      setLoading(false);
     }
   };
 
