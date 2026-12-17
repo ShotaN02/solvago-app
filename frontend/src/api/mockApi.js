@@ -64,7 +64,9 @@ export const solvagoApi = {
   },
 
   async getVendors(category = '') {
-    const query = category ? `?category=${encodeURIComponent(category)}` : '';
+    const raw = typeof category === 'string' ? category : category?.id || '';
+    const cleanCategory = raw.trim().toLowerCase();
+    const query = cleanCategory ? `?category=${encodeURIComponent(cleanCategory)}` : '';
     const res = await request(`/vendors${query}`);
     return res.data;
   },
