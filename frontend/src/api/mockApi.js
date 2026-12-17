@@ -44,18 +44,21 @@ export const solvagoApi = {
 
   // --- Auth ---
   async authenticateUser(authMode, role, formData) {
-  try {
-    const endpoint = authMode === 'signup' ? '/auth/signup' : '/auth/login';
-    const res = await request(endpoint, {
-      method: 'POST',
-      body: JSON.stringify({ ...formData, role }),
-    });
-    const userObj = res.user || res.data?.user || res.data || res;
-    return { success: true, user: userObj };
-  } catch (err) {
-    return { success: false, message: err.message || 'Authentication failed.' };
-  }
-},
+    try {
+      const endpoint = authMode === 'signup' ? '/auth/signup' : '/auth/login';
+      const res = await request(endpoint, {
+        method: 'POST',
+        body: JSON.stringify({ ...formData, role, authMode }),
+      });
+      return {
+        success: true,
+        token: res.token,
+        user: res.user,
+      };
+    } catch (err) {
+      return { success: false, message: err.message || 'Authentication failed.' };
+    }
+  },
 
   async login(email, password, role) {
     const res = await request('/auth/login', {
@@ -79,10 +82,7 @@ export const solvagoApi = {
       method: 'PATCH',
       body: JSON.stringify(profileData),
     });
-    return {
-      user: res.user || res.data || res,
-      ...(res || {}),
-    };
+    return res; // backend already returns { success: true, user: ... }
   },
 
   // --- Services & Vendors ---
